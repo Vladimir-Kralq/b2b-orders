@@ -1,0 +1,277 @@
+diff --git a/src/components/shop/catalog-view.tsx b/src/components/shop/catalog-view.tsx
+index 16c9718..1105a80 100644
+--- a/src/components/shop/catalog-view.tsx
++++ b/src/components/shop/catalog-view.tsx
+@@ -14,6 +14,7 @@ import { inputClass } from "@/components/ui/field";
+ import { indexCatalog } from "@/lib/portal/catalog-index";
+ import type { Catalog, CatalogProduct } from "@/lib/portal/types";
+ import { cx } from "@/lib/ui/cx";
++import { sortWeightValues } from "@/lib/ui/sort-weight-values";
+ import { formatMoney } from "@/lib/ui/format";
+ 
+ function chipClass(selected: boolean): string {
+@@ -126,9 +127,9 @@ export function CatalogView({ catalog, settings }: { catalog: Catalog; settings:
+         {visible.length === 0 ? (
+           <p className="py-16 text-center text-dim">Няма артикули по този критерий.</p>
+         ) : (
+-          <ul className="mt-4 grid grid-cols-1 gap-4 pb-28 sm:grid-cols-[repeat(auto-fill,minmax(300px,1fr))] lg:pb-4">
++          <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] items-stretch gap-4 pb-28 sm:grid-cols-[repeat(auto-fill,minmax(300px,1fr))] lg:pb-4">
+             {visible.map((product) => (
+-              <li key={product.code}>
++              <li key={product.code} className="min-w-0">
+                 <ProductCard product={product} currency={catalog.currency} />
+               </li>
+             ))}
+@@ -172,13 +173,31 @@ export function CatalogView({ catalog, settings }: { catalog: Catalog; settings:
+ 
+ function ProductCard({ product, currency }: { product: CatalogProduct; currency: string }) {
+   const cart = useCart();
+-  const firstPriced = product.options.find((o) => o.price !== null) ?? product.options[0];
++  const attributeNames = product.attributes ?? [];
++  const completeOptions = product.options.filter((candidate) =>
++    attributeNames.every((name) => candidate.attributes?.[name] != null),
++  );
++  const firstPriced = completeOptions.find((o) => o.price !== null) ?? completeOptions[0] ?? product.options[0];
+   const [selected, setSelected] = useState(firstPriced.itemCode);
+   const [qty, setQty] = useState(1);
+   const [added, setAdded] = useState(false);
+   const option = product.options.find((o) => o.itemCode === selected) ?? firstPriced;
+ 
++  const validCombination = !product.hasVariants || (attributeNames.length > 0 && completeOptions.includes(option));
++
++  function selectAttribute(index: number, value: string) {
++    const candidates = completeOptions.filter((candidate) =>
++      candidate.attributes?.[attributeNames[index]] === value &&
++      attributeNames.slice(0, index).every((name) => candidate.attributes?.[name] === option.attributes?.[name]),
++    );
++    const next = candidates.find((candidate) =>
++      attributeNames.slice(index + 1).every((name) => candidate.attributes?.[name] === option.attributes?.[name]),
++    ) ?? candidates.find((candidate) => candidate.price !== null) ?? candidates[0];
++    if (next) setSelected(next.itemCode);
++  }
++
+   function add() {
++    if (!validCombination) return;
+     cart.add(option.itemCode, qty);
+     setAdded(true);
+     setQty(1);
+@@ -186,52 +205,90 @@ function ProductCard({ product, currency }: { product: CatalogProduct; currency:
+   }
+ 
+   return (
+-    <article className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-card">
++    <article className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-card">
+       {/* Phone: compact row with a thumbnail; wider screens: image on top. */}
+       <div className="flex gap-3 p-4 pb-0 sm:block sm:p-0">
+-        <ProductImage
+-          src={option.image ?? product.image}
+-          alt={product.name}
+-          className="size-24 shrink-0 rounded-md sm:aspect-[4/3] sm:size-auto sm:w-full sm:rounded-none"
+-        />
++        <div className="relative size-24 shrink-0 overflow-hidden rounded-md sm:aspect-[4/3] sm:h-auto sm:w-full sm:rounded-none">
++          <ProductImage
++            src={option.image ?? product.image}
++            alt={product.name}
++            className="absolute inset-0 h-full w-full"
++          />
++        </div>
+         <div className="min-w-0 sm:px-4 sm:pt-4">
+           <h3 className="text-label leading-snug font-medium">{product.name}</h3>
+           <p className="text-caption text-dim">{product.group}</p>
+         </div>
+       </div>
+-      <div className="flex flex-1 flex-col gap-3 p-4">
++      <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
+         {product.hasVariants ? (
+-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Вариант">
+-            {product.options.map((o) => (
+-              <button
+-                key={o.itemCode}
+-                type="button"
+-                role="radio"
+-                aria-checked={o.itemCode === option.itemCode}
+-                onClick={() => setSelected(o.itemCode)}
+-                className={cx(
+-                  "min-h-12 rounded-md border px-3 text-left font-medium transition-colors",
+-                  o.itemCode === option.itemCode
+-                    ? "border-accent-line bg-accent-soft text-accent-text"
+-                    : "border-border bg-surface text-text hover:bg-surface-2",
+-                )}
+-              >
+-                {o.label}
+-              </button>
+-            ))}
++          <div className="flex min-w-0 shrink-0 flex-col gap-3">
++            {attributeNames.map((name, index) => {
++              const candidates = completeOptions.filter((candidate) =>
++                attributeNames.slice(0, index).every((previous) => candidate.attributes?.[previous] === option.attributes?.[previous]),
++              );
++              const values = sortWeightValues([...new Set(candidates.map((candidate) => candidate.attributes![name]))]);
++              return (
++                <div key={name} className="min-w-0">
++                  <p className="mb-1.5 text-caption font-medium">{name}</p>
++                  <div className="grid min-w-0 [&>*]:col-start-1 [&>*]:row-start-1">
++                    {/* Noninteractive sizing spans reserve all ERP values at the available width. */}
++                    <div aria-hidden="true" className="invisible pointer-events-none flex min-w-0 flex-wrap content-start items-start gap-1.5">
++                      {sortWeightValues([...new Set(product.options.flatMap((candidate) => {
++                        const value = candidate.attributes?.[name];
++                        return value == null ? [] : [value];
++                      }))]).map((value) => (
++                        <span key={value} className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-2.5 text-caption font-medium">
++                          {value}
++                        </span>
++                      ))}
++                    </div>
++                    <div className="flex min-w-0 flex-wrap content-start items-start gap-1.5" role="radiogroup" aria-label={name}>
++                      {values.map((value) => (
++                        <button
++                          key={value}
++                          type="button"
++                          role="radio"
++                          aria-checked={option.attributes?.[name] === value}
++                          onClick={() => selectAttribute(index, value)}
++                          className={cx(
++                            "h-8 shrink-0 whitespace-nowrap rounded-md border px-2.5 text-caption font-medium transition-colors",
++                            option.attributes?.[name] === value
++                              ? "border-accent-line bg-accent-soft text-accent-text"
++                              : "border-border bg-surface text-text hover:bg-surface-2",
++                          )}
++                        >
++                          {value}
++                        </button>
++                      ))}
++                    </div>
++                  </div>
++                </div>
++              );
++            })}
+           </div>
+         ) : null}
+-        <div className="mt-auto">
+-          {option.price !== null ? (
+-            <p className="num text-title font-bold">
+-              {formatMoney(option.price, currency)} <span className="text-caption font-normal text-dim">/ {option.uom}</span>
+-            </p>
+-          ) : (
+-            <p className="text-dim">Няма цена</p>
+-          )}
++        <div className="mt-auto min-w-0 shrink-0">
++          <div className="grid min-w-0 [&>*]:col-start-1 [&>*]:row-start-1">
++            {/* Reserve intrinsic space for every ERP price/UOM without a fixed or clipped height. */}
++            {product.options.map((candidate) => (
++              <p key={candidate.itemCode} aria-hidden="true" className="invisible min-w-0 [overflow-wrap:anywhere] num text-title font-bold">
++                {candidate.price !== null ? (
++                  <>{formatMoney(candidate.price, currency)} <span className="text-caption font-normal text-dim">/ {candidate.uom}</span></>
++                ) : <span className="text-body font-normal">Няма цена</span>}
++              </p>
++            ))}
++            {option.price !== null ? (
++              <p className="min-w-0 [overflow-wrap:anywhere] num text-title font-bold">
++                {formatMoney(option.price, currency)} <span className="text-caption font-normal text-dim">/ {option.uom}</span>
++              </p>
++            ) : (
++              <p className="text-dim">Няма цена</p>
++            )}
++          </div>
+           <div className="mt-3 flex items-center gap-2">
+             <QtyInput value={qty} onChange={setQty} label={product.name} />
+-            <Button className="flex-1" onClick={add} disabled={option.price === null}>
++            <Button className="min-w-0 flex-1 whitespace-nowrap" onClick={add} disabled={option.price === null || !validCombination}>
+               {added ? <Check aria-hidden className="size-5" /> : <Plus aria-hidden className="size-5" />}
+               {added ? "Добавено" : "Добави"}
+             </Button>
+diff --git a/src/lib/portal/gateway.ts b/src/lib/portal/gateway.ts
+index a87a876..3454a4d 100644
+--- a/src/lib/portal/gateway.ts
++++ b/src/lib/portal/gateway.ts
+@@ -211,10 +211,12 @@ type CatalogBase = {
+   groups: CatalogGroup[];
+   items: ItemRow[];
+   variantLabels: Map<string, string>;
++  variantAttributes: Map<string, Record<string, string>>;
++  templateAttributes: Map<string, string[]>;
+   images: Set<string>;
+ };
+ 
+-const baseCache = processSingleton("catalog-base", () => new TtlCache<CatalogBase>(FIVE_MINUTES));
++const baseCache = processSingleton("catalog-base-attributes-v2", () => new TtlCache<CatalogBase>(FIVE_MINUTES));
+ const priceCache = processSingleton("prices", () => new TtlCache<Map<string, LinePrice | null>>(FIVE_MINUTES));
+ const priceListCurrency = processSingleton("price-list-currency", () => new TtlCache<string>(FIVE_MINUTES));
+ type TaxRow = Record<string, unknown>;
+@@ -246,15 +248,26 @@ async function loadCatalogBase(): Promise<CatalogBase> {
+         fields: ["name", "item_name", "item_group", "has_variants", "variant_of", "image", "stock_uom"],
+         orderBy: "item_name asc",
+       }),
+-      erpList<{ name: string; attribute_value: string | null }>(DocType.item, {
+-        filters: [groupFilter(), ["disabled", "=", 0], ["variant_of", "is", "set"]],
+-        fields: ["name", "attributes.attribute_value", "attributes.idx"],
++      erpList<{ name: string; attribute: string | null; attribute_value: string | null; idx: number }>(DocType.item, {
++        filters: [groupFilter(), ["disabled", "=", 0]],
++        fields: ["name", "attributes.attribute", "attributes.attribute_value", "attributes.idx"],
+         orderBy: "name asc",
+       }),
+     ]);
+ 
+     const labels = new Map<string, string[]>();
+-    for (const row of attributeRows) {
++    const variantAttributes = new Map<string, Record<string, string>>();
++    const templateAttributes = new Map<string, string[]>();
++    const templateCodes = new Set(items.filter((item) => item.has_variants === 1).map((item) => item.name));
++    for (const row of [...attributeRows].sort((a, b) => a.idx - b.idx)) {
++      if (row.attribute && templateCodes.has(row.name)) {
++        const names = templateAttributes.get(row.name) ?? [];
++        if (!names.includes(row.attribute)) names.push(row.attribute);
++        templateAttributes.set(row.name, names);
++      }
++      if (row.attribute && row.attribute_value != null) {
++        variantAttributes.set(row.name, { ...(variantAttributes.get(row.name) ?? {}), [row.attribute]: row.attribute_value });
++      }
+       if (!row.attribute_value) continue;
+       labels.set(row.name, [...(labels.get(row.name) ?? []), row.attribute_value]);
+     }
+@@ -267,6 +280,8 @@ async function loadCatalogBase(): Promise<CatalogBase> {
+         isGroup: g.is_group === 1,
+       })),
+       items,
++      variantAttributes,
++      templateAttributes,
+       variantLabels: new Map([...labels].map(([code, values]) => [code, values.join(" · ")])),
+       images: new Set(items.map((item) => item.image).filter(isErpFilePath)),
+     };
+@@ -355,6 +370,7 @@ export async function getCatalog(session: VerifiedSession): Promise<Catalog> {
+ 
+   const option = (item: ItemRow, label: string): CatalogOption => ({
+     itemCode: item.name,
++    attributes: base.variantAttributes.get(item.name) ?? {},
+     label,
+     uom: item.stock_uom,
+     price: prices.get(item.name)?.rate ?? null,
+@@ -378,6 +394,7 @@ export async function getCatalog(session: VerifiedSession): Promise<Catalog> {
+         group: item.item_group,
+         image: imageUrl(item.image),
+         hasVariants: true,
++        attributes: base.templateAttributes.get(item.name) ?? [],
+         options: variants.map((v) => option(v, base.variantLabels.get(v.name) ?? v.item_name)),
+       });
+     } else if (!item.variant_of || !templates.has(item.variant_of)) {
+diff --git a/src/lib/portal/types.ts b/src/lib/portal/types.ts
+index 7c9dfa2..b46e9cd 100644
+--- a/src/lib/portal/types.ts
++++ b/src/lib/portal/types.ts
+@@ -12,6 +12,7 @@ export type CatalogGroup = {
+ export type CatalogOption = {
+   itemCode: string;
+   label: string;
++  attributes?: Record<string, string>;
+   uom: string;
+   price: number | null;
+   image: string | null;
+@@ -24,6 +25,8 @@ export type CatalogProduct = {
+   image: string | null;
+   /** true when this is a template whose options are its variants. */
+   hasVariants: boolean;
++  /** Original attribute names in Item Template order. */
++  attributes?: string[];
+   options: CatalogOption[];
+ };
+ 

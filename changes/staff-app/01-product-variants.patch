@@ -1,0 +1,183 @@
+diff --git a/src/components/orders/product-card.tsx b/src/components/orders/product-card.tsx
+index 08fa74c..c6e83c5 100644
+--- a/src/components/orders/product-card.tsx
++++ b/src/components/orders/product-card.tsx
+@@ -8,6 +8,7 @@ import { QtyInput } from "@/components/qty-input";
+ import { Button } from "@/components/ui/button";
+ import type { CatalogProduct, ItemHit } from "@/lib/sales/types";
+ import { cx } from "@/lib/ui/cx";
++import { sortWeightValues } from "@/lib/ui/sort-weight-values";
+ import { formatMoney, formatQty } from "@/lib/ui/format";
+ 
+ /** Catalog card, same design as the portal's: variants to choose from, quantity and "Добави". */
+@@ -20,14 +21,31 @@ export function ProductCard({
+   inCart: Map<string, number>;
+   onAdd: (option: ItemHit, qty: number) => void;
+ }) {
+-  const firstPriced = product.options.find((o) => o.price !== null) ?? product.options[0];
++  const attributeNames = product.attributes ?? [];
++  const completeOptions = product.options.filter((candidate) =>
++    attributeNames.every((name) => candidate.attributes?.[name] != null),
++  );
++  const firstPriced = completeOptions.find((o) => o.price !== null) ?? completeOptions[0] ?? product.options[0];
+   const [selected, setSelected] = useState(firstPriced.itemCode);
+   const [qty, setQty] = useState(1);
+   const [added, setAdded] = useState(false);
+   const option = product.options.find((o) => o.itemCode === selected) ?? firstPriced;
++  const validCombination = !product.hasVariants || (attributeNames.length > 0 && completeOptions.includes(option));
+   const cartQty = inCart.get(option.itemCode);
+ 
++  function selectAttribute(index: number, value: string) {
++    const candidates = completeOptions.filter((candidate) =>
++      candidate.attributes?.[attributeNames[index]] === value &&
++      attributeNames.slice(0, index).every((name) => candidate.attributes?.[name] === option.attributes?.[name]),
++    );
++    const next = candidates.find((candidate) =>
++      attributeNames.slice(index + 1).every((name) => candidate.attributes?.[name] === option.attributes?.[name]),
++    ) ?? candidates.find((candidate) => candidate.price !== null) ?? candidates[0];
++    if (next) setSelected(next.itemCode);
++  }
++
+   function add() {
++    if (!validCombination) return;
+     onAdd(option, qty);
+     setAdded(true);
+     setQty(1);
+@@ -46,24 +64,37 @@ export function ProductCard({
+         </div>
+ 
+         {product.hasVariants ? (
+-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Вариант">
+-            {product.options.map((o) => (
+-              <button
+-                key={o.itemCode}
+-                type="button"
+-                role="radio"
+-                aria-checked={o.itemCode === option.itemCode}
+-                onClick={() => setSelected(o.itemCode)}
+-                className={cx(
+-                  "min-h-10 rounded-md border px-3 text-left font-medium transition-colors",
+-                  o.itemCode === option.itemCode
+-                    ? "border-accent-line bg-accent-soft text-accent-text"
+-                    : "border-border bg-surface text-text hover:bg-surface-2",
+-                )}
+-              >
+-                {o.label}
+-              </button>
+-            ))}
++          <div className="min-w-0 flex flex-col gap-3">
++            {attributeNames.map((name, index) => {
++              const candidates = completeOptions.filter((candidate) =>
++                attributeNames.slice(0, index).every((previous) => candidate.attributes?.[previous] === option.attributes?.[previous]),
++              );
++              const values = sortWeightValues([...new Set(candidates.map((candidate) => candidate.attributes![name]))]);
++              return (
++                <div key={name} className="min-w-0">
++                  <p className="mb-1.5 text-caption font-medium">{name}</p>
++                  <div className="flex min-w-0 flex-nowrap gap-1.5 overflow-x-auto pb-1" role="radiogroup" aria-label={name}>
++                    {values.map((value) => (
++                      <button
++                        key={value}
++                        type="button"
++                        role="radio"
++                        aria-checked={option.attributes?.[name] === value}
++                        onClick={() => selectAttribute(index, value)}
++                        className={cx(
++                          "h-8 shrink-0 whitespace-nowrap rounded-md border px-2.5 text-caption font-medium transition-colors",
++                          option.attributes?.[name] === value
++                            ? "border-accent-line bg-accent-soft text-accent-text"
++                            : "border-border bg-surface text-text hover:bg-surface-2",
++                        )}
++                      >
++                        {value}
++                      </button>
++                    ))}
++                  </div>
++                </div>
++              );
++            })}
+           </div>
+         ) : null}
+ 
+@@ -101,7 +132,7 @@ export function ProductCard({
+           )}
+           <div className="mt-2 flex items-center gap-2">
+             <QtyInput value={qty} onChange={setQty} label={product.name} />
+-            <Button size="compact" className="flex-1 px-3" onClick={add} disabled={option.price === null} aria-label={`Добави ${option.itemName}`}>
++            <Button size="compact" className="flex-1 px-3" onClick={add} disabled={option.price === null || !validCombination} aria-label={`Добави ${option.itemName}`}>
+               {added ? <Check aria-hidden className="size-5" /> : <Plus aria-hidden className="size-5" />}
+               {added ? "Добавено" : "Добави"}
+             </Button>
+diff --git a/src/lib/sales/service.ts b/src/lib/sales/service.ts
+index c6167ef..a560380 100644
+--- a/src/lib/sales/service.ts
++++ b/src/lib/sales/service.ts
+@@ -387,9 +387,9 @@ export function listItems(session: ErpSession, customer: string, priceList: stri
+         fields,
+         orderBy: "item_name asc",
+       }),
+-      erpList<{ name: string; attribute_value: string | null }>(session, DocType.item, {
+-        filters: [...itemFilters(), ["variant_of", "is", "set"]],
+-        fields: ["name", "attributes.attribute_value", "attributes.idx"],
++      erpList<{ name: string; attribute: string | null; attribute_value: string | null; idx: number }>(session, DocType.item, {
++        filters: [["item_group", "descendants of (inclusive)", env().itemGroup], ["disabled", "=", 0]],
++        fields: ["name", "attributes.attribute", "attributes.attribute_value", "attributes.idx"],
+         orderBy: "name asc",
+       }),
+       erpList<{ item_code: string }>(session, DocType.itemPrice, {
+@@ -411,13 +411,25 @@ export function listItems(session: ErpSession, customer: string, priceList: stri
+     ]);
+ 
+     const labels = new Map<string, string[]>();
+-    for (const row of attributeRows) {
++    const attributes = new Map<string, Record<string, string>>();
++    const templateAttributes = new Map<string, string[]>();
++    const templateCodes = new Set(templates.map((t) => t.name));
++    for (const row of [...attributeRows].sort((a, b) => a.idx - b.idx)) {
++      if (row.attribute && templateCodes.has(row.name)) {
++        const names = templateAttributes.get(row.name) ?? [];
++        if (!names.includes(row.attribute)) names.push(row.attribute);
++        templateAttributes.set(row.name, names);
++      }
++      if (row.attribute && row.attribute_value != null) {
++        attributes.set(row.name, { ...(attributes.get(row.name) ?? {}), [row.attribute]: row.attribute_value });
++      }
+       if (row.attribute_value) labels.set(row.name, [...(labels.get(row.name) ?? []), row.attribute_value]);
+     }
+     const stock = new Map(binRows.map((row) => [row.item_code, row.actual_qty]));
+     const pricedCodes = new Set(pricedRows.map((row) => row.item_code));
+     const hits = await mapLimit(rows, 6, async (row) => ({
+       itemCode: row.name,
++      attributes: attributes.get(row.name) ?? {},
+       itemName: row.item_name.trim(),
+       label: labels.get(row.name)?.join(" · ") ?? row.item_name.trim(),
+       itemGroup: row.item_group,
+@@ -445,6 +457,7 @@ export function listItems(session: ErpSession, customer: string, priceList: stri
+         group: t.item_group,
+         image: t.image || null,
+         hasVariants: true,
++        attributes: templateAttributes.get(t.name) ?? [],
+         options: variantsOf.get(t.name)!,
+       }));
+     rows.forEach((row, index) => {
+diff --git a/src/lib/sales/types.ts b/src/lib/sales/types.ts
+index 5e89bc3..6158807 100644
+--- a/src/lib/sales/types.ts
++++ b/src/lib/sales/types.ts
+@@ -40,6 +40,7 @@ export type ItemHit = {
+   itemName: string;
+   /** Variant attribute values (e.g. "Замразено"); the item name for a plain item. */
+   label: string;
++  attributes?: Record<string, string>;
+   itemGroup: string;
+   /** ERP file path, served through /api/images. */
+   image: string | null;
+@@ -59,6 +60,8 @@ export type CatalogProduct = {
+   group: string;
+   image: string | null;
+   hasVariants: boolean;
++  /** Original attribute names in Item Template order. */
++  attributes?: string[];
+   options: ItemHit[];
+ };
+ 

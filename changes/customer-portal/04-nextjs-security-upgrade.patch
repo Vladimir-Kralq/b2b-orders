@@ -1,0 +1,36 @@
+diff --git a/next.config.ts b/next.config.ts
+index 3386c8f..b051dcd 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
+ // Every page depends on the signed-in client, so the app stays fully dynamic
+ // (the previous caching model). Server-side caches live in src/lib.
+ const nextConfig: NextConfig = {
++  experimental: {
++    agentUpgrade: "security",
++  },
+   // Self-contained server for the Docker image (build/Dockerfile).
+   output: "standalone",
+   poweredByHeader: false,
+diff --git a/package.json b/package.json
+index 0f0c173..2ffea5b 100644
+--- a/package.json
++++ b/package.json
+@@ -13,7 +13,7 @@
+   },
+   "dependencies": {
+     "lucide-react": "^1.64.0",
+-    "next": "16.4.3",
++    "next": "16.4.6",
+     "react": "19.3.0",
+     "react-dom": "19.3.0",
+     "server-only": "^0.0.1"
+@@ -24,7 +24,7 @@
+     "@types/react": "^19",
+     "@types/react-dom": "^19",
+     "eslint": "^9",
+-    "eslint-config-next": "16.4.3",
++    "eslint-config-next": "16.4.6",
+     "tailwindcss": "^4",
+     "typescript": "^5",
+     "vitest": "^5.0.5"

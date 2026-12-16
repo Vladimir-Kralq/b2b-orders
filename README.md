@@ -31,6 +31,25 @@ This was a team project. I worked on both apps.
 
 - Upgraded Next.js to a version with a security fix, then checked the production build, types and tests.
 
+## Code in this repository
+
+These are the changes from my own commits, not a complete app, so they do not run on their own.
+
+| App | Change |
+|---|---|
+| Customer portal | [Header and profile menu](changes/customer-portal/01-header-and-profile-menu.patch) |
+| Customer portal | [Product variants and cards](changes/customer-portal/02-product-variants.patch) |
+| Customer portal | [Orders page, themes and repeating an order](changes/customer-portal/03-orders-page-themes-repeat-order.patch) |
+| Customer portal | [Next.js security upgrade](changes/customer-portal/04-nextjs-security-upgrade.patch) |
+| Staff app | [Product variants](changes/staff-app/01-product-variants.patch) |
+| Staff app | [Header, themes and full screen](changes/staff-app/02-header-themes-fullscreen.patch) |
+
+[`profile-menu.tsx`](src/components/shop/profile-menu.tsx) is included as a full file, because I wrote all of it.
+
+How to read the patches: lines that start with `+` are mine. Lines that start with `-` or with a space are mostly the team's existing code, shown only for context.
+
+I left out `package-lock.json` and a temporary test script, and replaced the company and product names. The interface texts are in Bulgarian, as in the original project.
+
 ## Note
 
-The project belongs to the company and works with an internal ERP, so the code is not published and the app cannot run outside the company network. This page contains no customer data, access keys or internal addresses.
+The project belongs to the company and works with an internal ERP. The rest of the code is not published. This repository contains no customer data, access keys or internal addresses.

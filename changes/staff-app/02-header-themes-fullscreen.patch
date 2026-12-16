@@ -1,0 +1,234 @@
+diff --git a/src/app/(app)/layout.tsx b/src/app/(app)/layout.tsx
+index a1d7714..504805d 100644
+--- a/src/app/(app)/layout.tsx
++++ b/src/app/(app)/layout.tsx
+@@ -4,9 +4,11 @@ import { requirePageSession } from "@/lib/sales/session-cookies";
+ export default async function AppLayout({ children }: LayoutProps<"/">) {
+   const session = await requirePageSession();
+   return (
+-    <>
++    <div className="h-dvh overflow-hidden">
+       <Header fullName={session.fullName} />
+-      {children}
+-    </>
++      <div className="h-full overflow-x-hidden overflow-y-auto pt-[68px]">
++        {children}
++      </div>
++    </div>
+   );
+ }
+diff --git a/src/app/layout.tsx b/src/app/layout.tsx
+index 019ecba..e995003 100644
+--- a/src/app/layout.tsx
++++ b/src/app/layout.tsx
+@@ -1,5 +1,6 @@
+ import type { Metadata, Viewport } from "next";
+ import { Roboto } from "next/font/google";
++import Script from "next/script";
+ 
+ import "./globals.css";
+ 
+@@ -26,8 +27,16 @@ export const viewport: Viewport = {
+ 
+ export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+   return (
+-    <html lang="bg" className={roboto.variable}>
+-      <body className="min-h-dvh bg-bg text-text antialiased">{children}</body>
++    <html lang="bg" className={roboto.variable} suppressHydrationWarning>
++      <body className="min-h-dvh bg-bg text-text antialiased">
++        <Script id="admin-theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: `(() => {
++          let theme;
++          try { theme = localStorage.getItem("orders-admin-theme"); } catch {}
++          document.documentElement.dataset.theme = theme === "light" || theme === "dark"
++            ? theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
++        })();` }} />
++        {children}
++      </body>
+     </html>
+   );
+ }
+diff --git a/src/components/shell/header.tsx b/src/components/shell/header.tsx
+index 5797d61..f1ad436 100644
+--- a/src/components/shell/header.tsx
++++ b/src/components/shell/header.tsx
+@@ -1,12 +1,114 @@
++﻿"use client";
++
++import { ChevronDown, LayoutDashboard, Maximize, Minimize, Moon, Sun } from "lucide-react";
++import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
++
+ import { LogoutButton } from "@/components/shell/logout-button";
+ 
++const THEME_KEY = "orders-admin-theme";
++
++function subscribeFullscreen(onChange: () => void) {
++  document.addEventListener("fullscreenchange", onChange);
++  return () => document.removeEventListener("fullscreenchange", onChange);
++}
++
++function getFullscreenSnapshot() {
++  const supported = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === "function";
++  return (supported ? 2 : 0) | (document.fullscreenElement ? 1 : 0);
++}
++
+ export function Header({ fullName }: { fullName: string }) {
++  const [theme, setTheme] = useState<"light" | "dark" | null>(null);
++  const fullscreenState = useSyncExternalStore(subscribeFullscreen, getFullscreenSnapshot, () => 0);
++  const fullscreen = Boolean(fullscreenState & 1);
++  const fullscreenSupported = Boolean(fullscreenState & 2);
++  const [open, setOpen] = useState(false);
++  const [error, setError] = useState("");
++  const menuRef = useRef<HTMLDivElement>(null);
++  const triggerRef = useRef<HTMLButtonElement>(null);
++  const menuId = useId();
++  const initials = fullName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => Array.from(part)[0]).join("").toLocaleUpperCase("bg-BG");
++
++  useEffect(() => {
++    const root = document.documentElement;
++    const syncTheme = () => setTheme(root.dataset.theme === "dark" ? "dark" : "light");
++    syncTheme();
++    const observer = new MutationObserver(syncTheme);
++    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
++    function syncStorage(event: StorageEvent) {
++      if (event.key !== THEME_KEY && event.key !== null) return;
++      root.dataset.theme = event.newValue === "light" || event.newValue === "dark"
++        ? event.newValue : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
++    }
++    window.addEventListener("storage", syncStorage);
++    return () => { observer.disconnect(); window.removeEventListener("storage", syncStorage); };
++  }, []);
++
++  useEffect(() => {
++    if (!open) return;
++    function closeOutside(event: PointerEvent) {
++      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setOpen(false);
++    }
++    document.addEventListener("pointerdown", closeOutside);
++    return () => document.removeEventListener("pointerdown", closeOutside);
++  }, [open]);
++
++  function toggleTheme() {
++    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
++    document.documentElement.dataset.theme = next;
++    setTheme(next);
++    try { localStorage.setItem(THEME_KEY, next); } catch { /* Keep working when storage is blocked. */ }
++  }
++
++  async function toggleFullscreen() {
++    setError("");
++    try {
++      if (document.fullscreenElement) await document.exitFullscreen();
++      else await document.documentElement.requestFullscreen();
++    } catch { setError("Браузърът не разреши промяната на целия екран."); }
++  }
++
++  const themeLabel = theme === "dark" ? "Светла тема" : theme === "light" ? "Тъмна тема" : "Светла / тъмна тема";
++  const fullscreenLabel = fullscreenSupported ? fullscreen ? "Изход от цял екран" : "Цял екран" : "Целият екран не се поддържа от браузъра";
++  const controlClass = "inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-dim transition-colors duration-150 hover:border-accent-line/60 hover:bg-accent-soft hover:text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-line disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none";
++
+   return (
+-    <header className="sticky top-0 z-30 px-4 pt-3 lg:px-6">
+-      <div className="flex h-14 items-center gap-3 rounded-full border border-border bg-surface pr-2 pl-6 shadow-card">
+-        <span className="min-w-0 flex-1 truncate font-bold">{fullName}</span>
+-        <LogoutButton />
++    <header
++      className="bg-bg px-4 pt-3 lg:px-6"
++      style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 40 }}
++    >
++      <div className="flex h-14 items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3 shadow-card sm:px-4">
++        <div className="flex min-w-0 items-center gap-2.5">
++          <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-accent-line/20 bg-accent-soft text-accent-text"><LayoutDashboard aria-hidden className="size-[18px]" /></span>
++          <div className="min-w-0">
++            <p className="truncate text-body leading-tight font-bold tracking-tight">Orders</p>
++            <p className="hidden truncate text-[11px] leading-4 text-dim sm:block">Административен панел</p>
++          </div>
++        </div>
++        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
++          <button type="button" className={controlClass} onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
++            {theme === "dark" ? <Sun aria-hidden className="size-4" /> : <Moon aria-hidden className="size-4" />}
++          </button>
++          <button type="button" className={controlClass} onClick={toggleFullscreen} disabled={!fullscreenSupported} aria-pressed={fullscreen} aria-label={fullscreenLabel} title={fullscreenLabel}>
++            {fullscreen ? <Minimize aria-hidden className="size-4" /> : <Maximize aria-hidden className="size-4" />}
++          </button>
++          <span aria-hidden className="mx-1 hidden h-6 border-l border-border sm:block" />
++          <div ref={menuRef} className="relative min-w-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} onKeyDown={(event) => {
++            if (event.key === "Escape" && open) { event.preventDefault(); setOpen(false); triggerRef.current?.focus(); }
++          }}>
++            <button ref={triggerRef} type="button" aria-expanded={open} aria-controls={menuId} aria-label={`Профил: ${fullName}`} onClick={() => setOpen((value) => !value)} className="flex h-10 items-center gap-2 rounded-md px-1.5 text-caption font-medium transition-colors duration-150 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent-line motion-reduce:transition-none sm:px-2">
++              <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent-line/20 bg-accent-soft text-xs font-bold text-accent-text">{initials}</span>
++              <span className="hidden max-w-48 truncate sm:block" title={fullName}>{fullName}</span>
++              <ChevronDown aria-hidden className={`size-3.5 shrink-0 text-dim transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
++            </button>
++            <div id={menuId} hidden={!open} role="region" aria-label="Потребителско меню" className="absolute right-0 top-full mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-surface p-1.5 text-text shadow-card">
++              <p className="break-words px-3 pb-2 pt-2 text-caption font-medium">{fullName}</p>
++              <div className="border-t border-border pt-1.5 [&_button]:h-10 [&_button]:w-full [&_button]:justify-start [&_button]:rounded-md [&_button]:border-transparent [&_button]:px-3 [&_button:hover]:bg-accent-soft [&_button:hover]:text-accent-text [&_button_span]:inline"><LogoutButton /></div>
++            </div>
++          </div>
++        </div>
+       </div>
++      <p role="status" className="sr-only">{error}</p>
+     </header>
+   );
+ }
+diff --git a/src/styles/tokens.css b/src/styles/tokens.css
+index 571e6f2..6d5ed8d 100644
+--- a/src/styles/tokens.css
++++ b/src/styles/tokens.css
+@@ -2,7 +2,7 @@
+  * Design tokens, ported from the POS app (lib/shared/ui/theme/pos_colors.dart,
+  * pos_type.dart, pos_dimens.dart). The accent is the brand red.
+  * Components use these tokens only, never raw Tailwind palette classes.
+- * The theme follows the system (prefers-color-scheme); there is no toggle.
++ * The theme follows the system until overridden by a saved data-theme preference.
+  *
+  * Accent contrast (WCAG AA, 4.5:1 for text):
+  *   light: white on #c81e25 = 5.72, on #a5161c = 7.69, #c81e25 on surface = 5.72
+@@ -47,7 +47,7 @@
+ }
+ 
+ @media (prefers-color-scheme: dark) {
+-  :root {
++  :root:not([data-theme="light"]) {
+     color-scheme: dark;
+ 
+     --bg: #16181d;
+@@ -83,3 +83,39 @@
+     --scrim: rgb(0 0 0 / 0.6);
+   }
+ }
++
++:root[data-theme="dark"] {
++    color-scheme: dark;
++
++    --bg: #16181d;
++    --surface: #1f232b;
++    --surface-2: #232833;
++    --border: #2e3542;
++    --text: #e5e7eb;
++    --text-dim: #9ca3af;
++
++    --accent: #cc3a41;
++    --accent-strong: #b8323a;
++    --accent-soft: #2c1618;
++    --accent-text: #f07a80;
++    --accent-line: #e0484f;
++    --on-accent: #ffffff;
++
++    --success: #15803d;
++    --danger: #dc2626;
++    --warning: #f59e0b;
++    --info: #0369a1;
++    --on-warning: #1c1400;
++
++    --success-container: #0f2e1b;
++    --on-success-container: #bbf7d0;
++    --danger-container: #3b1114;
++    --on-danger-container: #fecaca;
++    --warning-container: #3a2a06;
++    --on-warning-container: #fde68a;
++    --info-container: #0b2536;
++    --on-info-container: #bae6fd;
++
++    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.3);
++    --scrim: rgb(0 0 0 / 0.6);
++  }
